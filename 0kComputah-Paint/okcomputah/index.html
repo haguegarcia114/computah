@@ -9,6 +9,10 @@
   <!-- Everything loads from this folder, so the booth works without internet. -->
   <script src="lib/qrcode.js"></script>
   <script src="lib/mediapipe/hands.js"></script>
+  <script src="lib/supabase.js"></script>
+  <script>
+    if (!window.supabase && navigator.onLine) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');
+  </script>
   <script>
     window.__HANDS_BASE = 'lib/mediapipe/';
     if (!window.Hands && navigator.onLine) {
@@ -494,6 +498,19 @@
     .g-meta b { display: block; }
     .g-status { grid-template-columns: 1fr 1fr; padding: 4px 2px 0; }
 
+    /* Get-your-strip QR dialog + cloud settings */
+    .qr-dialog { width: 400px; }
+    .qr-body { display: grid; grid-template-columns: 172px 1fr; gap: 10px; padding: 10px; align-items: center; }
+    .qr-box { background: #fff; box-shadow: var(--well); padding: 6px; }
+    #sessionQR { width: 160px; height: 160px; display: block; image-rendering: pixelated; }
+    .qr-text h3 { font: 700 13px/1.2 var(--ui); margin-bottom: 6px; }
+    .qr-text p { font-size: 11px; line-height: 1.35; margin-bottom: 6px; }
+    .qr-state { font: 700 8px/1 var(--pixel); background: #000; color: #00ff00; padding: 5px 6px 4px; }
+    .form-row { display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11px; }
+    .form-row input { font: 11px "Courier New", monospace; padding: 3px 4px; border: 0; background: #fff; box-shadow: var(--well); min-width: 0; }
+    .cloud-err { font: 11px "Courier New", monospace; color: #a00000; min-height: 14px; overflow-wrap: anywhere; margin-top: 4px; }
+    #cloudTray { font: 700 8px/1 var(--pixel); }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
       .g-swap .b { opacity: 0; }
@@ -632,6 +649,7 @@
     <div class="tray">
       <span class="cam-led" id="camLed" title="Camera"></span>
       <img class="px" id="trayHand" data-sprite="handTool" alt="Hand gestures" title="Hand gestures">
+      <span id="cloudTray" title="Cloud uploads">LOCAL</span>
       <span id="clock">12:00 PM</span>
     </div>
   </div>
@@ -707,6 +725,7 @@
             <tr><td><kbd>R</kbd></td><td>Clear all photos</td></tr>
             <tr><td><kbd>C</kbd></td><td>Switch camera</td></tr>
             <tr><td><kbd>U</kbd> <kbd>F</kbd></td><td>Change screen size, full screen</td></tr>
+            <tr><td><kbd>Q</kbd> <kbd>L</kbd></td><td>Cloud &amp; QR settings, show last strip QR</td></tr>
           </table>
         </div>
         <div class="sheet" data-sheet="about" hidden>
@@ -749,6 +768,53 @@
     </div>
   </div>
 
+  <!-- ================= GET YOUR STRIP (QR) ================= -->
+  <div class="modal-back" id="qrModal">
+    <div class="dialog qr-dialog" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
+      <div class="titlebar">
+        <img class="px" data-sprite="camera" alt="">
+        <span class="title" id="qrTitle">Get your strip</span>
+        <div class="tb-btns"><button class="tb-btn" data-close aria-label="Close"><svg viewBox="0 0 9 9"><path d="M0 0h2l2.5 3L7 0h2L5.5 4.5 9 9H7L4.5 6 2 9H0l3.5-4.5z"/></svg></button></div>
+      </div>
+      <div class="qr-body">
+        <div class="qr-box"><canvas id="sessionQR" width="160" height="160"></canvas></div>
+        <div class="qr-text">
+          <h3 id="qrHead">Scan to get your strip</h3>
+          <p id="qrSub">Take a photo of this code with your phone. Your strip opens there, ready to save or post.</p>
+          <div class="qr-state" id="qrState">UPLOADING…</div>
+          <p id="qrTimer" style="margin-top:6px"></p>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" id="qrPrint"><img class="px" data-sprite="printer" alt="">Print</button>
+        <button class="btn default" data-close>Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= CLOUD & QR SETTINGS ================= -->
+  <div class="modal-back" id="cloudModal">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cloudTitle" style="width: 440px">
+      <div class="titlebar">
+        <img class="px" data-sprite="computer" alt="">
+        <span class="title" id="cloudTitle">Cloud &amp; QR settings</span>
+        <div class="tb-btns"><button class="tb-btn" data-close aria-label="Close"><svg viewBox="0 0 9 9"><path d="M0 0h2l2.5 3L7 0h2L5.5 4.5 9 9H7L4.5 6 2 9H0l3.5-4.5z"/></svg></button></div>
+      </div>
+      <div class="dialog-body">
+        <div class="form-row"><label for="cfUrl">Supabase URL</label><input id="cfUrl" placeholder="https://xxxx.supabase.co"></div>
+        <div class="form-row"><label for="cfKey">Publishable key</label><input id="cfKey" placeholder="sb_publishable_…"></div>
+        <div class="form-row"><label for="cfGallery">Gallery URL</label><input id="cfGallery" placeholder="https://your-site.netlify.app/gallery.html"></div>
+        <div class="form-row"><label for="cfEvent">Event ID</label><input id="cfEvent" placeholder="blank = paint + today's date"></div>
+        <div class="cloud-err" id="cloudErr"></div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" id="cfRetry">Retry uploads</button>
+        <button class="btn" data-close>Cancel</button>
+        <button class="btn default" id="cfSave">Save</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Message / confirm box -->
   <div class="modal-back" id="msgModal">
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" style="width: 330px">
@@ -780,8 +846,17 @@ const CONFIG = {
   countdownSeconds: 5,
   gestureHoldMs: 1000,
   filePrefix: '0kcomputah',
-  galleryLimit: 80                         // oldest strips are removed past this
+  galleryLimit: 80,                        // oldest strips are removed past this
+
+  /* Cloud + QR (or set these on the booth: Options, then Cloud & QR settings).
+     The publishable key is safe to share. Never paste the secret key here. */
+  supabaseUrl: '',                         // e.g. 'https://abcd1234.supabase.co'
+  supabaseKey: '',                         // sb_publishable_...
+  galleryUrl: '',                          // e.g. 'https://your-site.netlify.app/gallery.html'
+  eventId: '',                             // blank = paint-YYYY-MM-DD
+  qrScreenSeconds: 45                      // how long the "Get your strip" QR stays up
 };
+try { Object.assign(CONFIG, JSON.parse(localStorage.getItem('okc-cloud') || '{}')); } catch (e) {}
 
 /* =====================================================================
    PIXEL SPRITES
@@ -993,6 +1068,7 @@ async function init() {
   registerOfflineCache();
   updateInfo();
   if (document.fonts && document.fonts.load) document.fonts.load('700 12px Silkscreen').catch(() => {});
+  cloudStatus(); flushUploads();
   await setupWebcam();
   initGestureDetector();
 }
@@ -1318,6 +1394,7 @@ function changeLayout() {
 function resetPhotos() {
   if (isSessionRunning) stopSession(true);
   captured = [];
+  currentSessionId = null; buildQR();
   hideTimer();
   $('thumbScroll').scrollTo({ top: 0, behavior: 'smooth' });
   logStatus('Canvas cleared. Ready for the next group.');
@@ -1508,10 +1585,10 @@ function startLiveRenderLoop() {
 }
 
 let qrCanvas = null;
-function buildQR() {
-  if (typeof qrcode === 'undefined') { qrCanvas = null; return; }
+function buildQR(url = CONFIG.qrUrl) {
+  if (typeof qrcode !== 'function') { qrCanvas = null; return; }
   const qr = qrcode(0, 'M');
-  qr.addData(CONFIG.qrUrl); qr.make();
+  qr.addData(url); qr.make();
   const n = qr.getModuleCount();
   const cell = Math.max(1, Math.floor(72 / (n + 2)));
   const size = cell * (n + 2);
@@ -1572,6 +1649,7 @@ async function startCountdownSession() {
   isSessionRunning = true;
   const token = ++sessionToken;
   captured = [];
+  currentSessionId = null; buildQR();
   setRunningUI(true);
   closeAllMenus();
   logStatus('Get ready!');
@@ -1597,8 +1675,11 @@ async function startCountdownSession() {
   hideTimer();
   isSessionRunning = false;
   setRunningUI(false);
+  currentSessionId = newSessionId();
+  if (cloudReady()) buildQR(sessionLink(currentSessionId));     // printed footer QR now points to this strip
   renderStrip(ctx, 'screen');
   await archiveStrip();
+  if (cloudReady()) { queueUpload(currentSessionId); showSessionQR(currentSessionId); }
   if (autoSaveStrip) { downloadPhotoStrip(true); logStatus('All photos taken. Strip saved to Downloads and My Photos.'); }
   else logStatus('All photos taken. Strip saved to My Photos. Save or print it from there.');
   setTimeout(() => $('thumbScroll').scrollTo({ top: 0, behavior: 'smooth' }), 400);
@@ -1782,6 +1863,118 @@ async function deleteSelected() {
 }
 
 /* =====================================================================
+   CLOUD + SESSION QR (Supabase). Strips wait in IndexedDB if offline.
+   ===================================================================== */
+let currentSessionId = null;
+const slugify = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const evId = () => CONFIG.eventId || `paint-${new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10)}`;   // before 6AM = previous night
+const newSessionId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const cleanUrl = u => { u = String(u || '').trim().replace(/\s+/g, ''); return !u ? '' : /^[a-z]+:\/\//i.test(u) ? u : 'https://' + u; };
+const cleanSbUrl = u => { u = String(u || '').trim(); const d = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (d) return `https://${d[1]}.supabase.co`; const m = u.match(/^https?:\/\/[^/]+/i); return m ? m[0].replace(/^http:/, 'https:') : u; };
+const cloudReady = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey && CONFIG.galleryUrl);
+const sessionLink = id => `${cleanUrl(CONFIG.galleryUrl)}?e=${encodeURIComponent(evId())}&s=${encodeURIComponent(id)}`;
+
+const UploadQueue = (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('okc-upload', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pending', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = (mode, fn) => db().then(d => new Promise((res, rej) => {
+    const t = d.transaction('pending', mode), req = fn(t.objectStore('pending'));
+    t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error);
+  }));
+  return { put: v => run('readwrite', s => s.put(v)), del: id => run('readwrite', s => s.delete(id)), all: () => run('readonly', s => s.getAll()) };
+})();
+
+let sbClient = null, flushing = false, cloudErr = '', pendingCount = 0;
+function loadSupabaseLib() {
+  if (window.supabase) return Promise.resolve(true);
+  if (!navigator.onLine) return Promise.resolve(false);
+  return new Promise(res => { const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
+    sc.onload = () => res(!!window.supabase); sc.onerror = () => res(false); document.head.appendChild(sc); });
+}
+async function getSB() {
+  if (sbClient) return sbClient;
+  if (!CONFIG.supabaseUrl || !CONFIG.supabaseKey) { cloudErr = 'Supabase URL or key missing (Options, Cloud & QR settings).'; return null; }
+  if (!await loadSupabaseLib()) { cloudErr = 'Offline: strips will upload when the internet is back.'; return null; }
+  sbClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, { auth: { persistSession: false } });
+  return sbClient;
+}
+async function queueUpload(id) {
+  try {
+    const blob = await canvasBlob(makeStripCanvas('color'));
+    await UploadQueue.put({ id, event: evId(), created: Date.now(), blob });
+  } catch (e) { cloudErr = 'Could not save the strip for upload.'; }
+  flushUploads();
+}
+async function flushUploads() {
+  if (flushing) return; flushing = true;
+  let items = []; try { items = await UploadQueue.all(); } catch (e) {}
+  for (const it of items) {
+    const s = await getSB(); if (!s) break;
+    try {
+      const path = `${it.event}/${it.id}.png`;
+      const up = await s.storage.from('strips').upload(path, it.blob, { contentType: 'image/png', upsert: false });
+      if (up.error && !/exist|duplicate/i.test(up.error.message)) throw up.error;
+      const ins = await s.from('strips').insert({ id: it.id, event_id: it.event, path, created_at: new Date(it.created).toISOString() });
+      if (ins.error && ins.error.code !== '23505') throw ins.error;
+      await UploadQueue.del(it.id); cloudErr = '';
+      if (it.id === currentSessionId) setQrState('READY, SCAN NOW');
+    } catch (e) {
+      cloudErr = String(e.message || e); console.warn('UPLOAD FAILED:', e);
+      if (it.id === currentSessionId) setQrState('SAVED, SYNCS WHEN ONLINE');
+      break;
+    }
+  }
+  try { pendingCount = (await UploadQueue.all()).length; } catch (e) {}
+  flushing = false; cloudStatus();
+}
+function cloudStatus() {
+  $('cloudTray').textContent = !CONFIG.supabaseUrl ? 'LOCAL' : pendingCount ? `${pendingCount} QUEUED${cloudErr ? ' !' : ''}` : 'SYNCED';
+  $('cloudErr').textContent = cloudErr ? 'Last upload error: ' + cloudErr : (pendingCount ? 'Uploads waiting. Retrying every 30 seconds.' : (CONFIG.supabaseUrl ? 'Cloud OK.' : ''));
+}
+setInterval(flushUploads, 30000);
+window.addEventListener('online', flushUploads);
+
+let qrTimer = null;
+function setQrState(t) { $('qrState').textContent = t; }
+function showSessionQR(id) {
+  const c = $('sessionQR').getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, 160, 160);
+  if (typeof qrcode === 'function') {
+    const q = qrcode(0, 'M'); q.addData(sessionLink(id)); q.make();
+    const n = q.getModuleCount(), cell = Math.floor(160 / (n + 4)), off = Math.floor((160 - cell * n) / 2);
+    c.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (q.isDark(r, col)) c.fillRect(off + col * cell, off + r * cell, cell, cell);
+  }
+  setQrState('UPLOADING…');
+  paintSprites($('qrModal'));
+  openModal('qrModal');
+  let left = CONFIG.qrScreenSeconds; clearInterval(qrTimer);
+  const tick = () => { $('qrTimer').textContent = `Closing in ${left}s. The code keeps working after.`; if (left-- <= 0) { clearInterval(qrTimer); closeModal('qrModal'); } };
+  tick(); qrTimer = setInterval(tick, 1000);
+}
+function openCloudSettings() {
+  closeAllMenus();
+  $('cfUrl').value = CONFIG.supabaseUrl; $('cfKey').value = CONFIG.supabaseKey;
+  $('cfGallery').value = CONFIG.galleryUrl; $('cfEvent').value = CONFIG.eventId;
+  cloudStatus(); paintSprites($('cloudModal')); openModal('cloudModal');
+}
+function saveCloudSettings() {
+  CONFIG.supabaseUrl = cleanSbUrl($('cfUrl').value);
+  CONFIG.supabaseKey = $('cfKey').value.trim();
+  CONFIG.galleryUrl = cleanUrl($('cfGallery').value);
+  CONFIG.eventId = slugify($('cfEvent').value);
+  try { localStorage.setItem('okc-cloud', JSON.stringify({ supabaseUrl: CONFIG.supabaseUrl, supabaseKey: CONFIG.supabaseKey, galleryUrl: CONFIG.galleryUrl, eventId: CONFIG.eventId })); } catch (e) {}
+  sbClient = null; closeModal('cloudModal'); flushUploads();
+  logStatus(cloudReady() ? `Cloud on. Event: ${evId()}. Each strip now gets its own QR code.` : 'Cloud settings saved. Fill in all three fields to turn on strip QR codes.');
+}
+
+/* =====================================================================
    PRINT (Bluetooth thermal printer, always black and white)
    ===================================================================== */
 const PRINTER = { SERVICE: '49535343-fe7d-4ae5-8fa9-9fafd205e455', TX: '49535343-8841-43f4-a8d4-ecbe34729bb3', RX: '49535343-1e4d-4bd9-ba61-23c647249616' };
@@ -1954,7 +2147,10 @@ const MENUS = [
     { label: 'Auto-save strip', check: () => autoSaveStrip, run: () => setAutoSave(!autoSaveStrip) },
     { label: 'Save each photo too', check: () => saveEachPhoto, run: () => setEachPhoto(!saveEachPhoto) },
     '-',
-    { label: 'Switch camera', key: 'C', run: () => switchCamera() }
+    { label: 'Switch camera', key: 'C', run: () => switchCamera() },
+    '-',
+    { label: 'Cloud & QR settings…', key: 'Q', run: () => openCloudSettings() },
+    { label: 'Show last strip QR', key: 'L', run: () => currentSessionId && cloudReady() ? showSessionQR(currentSessionId) : logStatus('No strip QR yet. Take a strip first.'), disabled: () => !currentSessionId }
   ]},
   { label: 'Help', items: [
     { label: 'Hand gesture guide', key: 'H', run: () => openHelp('gestures') },
@@ -2038,6 +2234,7 @@ function openModal(id) {
 }
 function closeModal(id) {
   $(id).classList.remove('show');
+  if (id === 'qrModal') clearInterval(qrTimer);
   if (id === 'msgModal' && msgResolve) { const r = msgResolve; msgResolve = null; r(false); }
   if (lastFocus && lastFocus.focus && !anyModalOpen()) lastFocus.focus();
 }
@@ -2099,7 +2296,10 @@ function wireUI() {
   $('startMenu').addEventListener('click', e => e.stopPropagation());
   document.querySelectorAll('#startMenu [data-cmd]').forEach(b => b.addEventListener('click', () => { closeStartMenu(); COMMANDS[b.dataset.cmd](); }));
 
-  ['helpModal', 'galleryModal'].forEach(id => {
+  $('qrPrint').addEventListener('click', () => { closeModal('qrModal'); connectAndPrint(); });
+  $('cfSave').addEventListener('click', saveCloudSettings);
+  $('cfRetry').addEventListener('click', () => { sbClient = null; $('cloudErr').textContent = 'Retrying…'; flushUploads(); });
+  ['helpModal', 'galleryModal', 'qrModal', 'cloudModal'].forEach(id => {
     const m = $(id);
     m.addEventListener('click', e => { if (e.target === m) closeModal(id); });
     m.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeModal(id)));
@@ -2164,6 +2364,8 @@ function wireUI() {
     else if (k === 'e') setEffectsEnabled(!isEffectsEnabled);
     else if (k === 'g') setGestures(!isGesturesEnabled);
     else if (k === 'h' || e.key === '?') openHelp('gestures');
+    else if (k === 'q') openCloudSettings();
+    else if (k === 'l' && currentSessionId && cloudReady()) showSessionQR(currentSessionId);
   });
 
   window.addEventListener('resize', fitScreen);

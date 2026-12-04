@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>0kComputah — Your Strip</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+body{background:#05070a radial-gradient(circle at 50% 0%,#0d2a4a 0%,#05070a 70%);min-height:100vh;
+  font-family:Tahoma,"Segoe UI",sans-serif;color:#1a202c;padding:18px 12px 60px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.win{background:linear-gradient(180deg,#e3e8f0 0%,#c4cddb 45%,#aeb9cc 100%);border:2px solid #fff;border-right-color:#5a6578;border-bottom-color:#5a6578;
+  border-radius:6px 6px 4px 4px;box-shadow:4px 6px 18px rgba(0,0,0,.85)}
+.title{background:linear-gradient(90deg,#1b4b9c 0%,#4b82db 50%,#1b4b9c 100%);color:#fff;padding:6px 10px;font-size:13px;font-weight:bold;
+  display:flex;justify-content:space-between;border-radius:4px 4px 0 0}
+.body{padding:12px}
+.screen{background:#080c14;color:#79b8ff;font-family:"Courier New",monospace;padding:10px 12px;border:1px inset #7c879c}
+.screen h1{font-size:clamp(22px,5vw,34px);color:#ffe082;text-shadow:0 0 12px #ff9100}
+.screen p{font-size:14px;margin-top:4px}
+.btn{display:block;width:100%;text-align:center;background:linear-gradient(180deg,#f7f9fc 0%,#c5d0e3 100%);border:1px solid #5c687d;border-radius:14px;
+  padding:12px 14px;min-height:44px;font:bold 15px Tahoma,sans-serif;color:#1a202c;cursor:pointer;text-decoration:none;box-shadow:1px 1px 2px rgba(0,0,0,.25)}
+.btn.hot{background:linear-gradient(180deg,#6aa5ff 0%,#1b4b9c 100%);color:#fff}
+.single{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;align-items:start}
+.single img{width:100%;max-width:420px;display:block;margin:0 auto;border:1px solid #000;background:#fff}
+.actions{display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.grid a{display:block;border:1px solid #000;background:#fff}
+.grid img{width:100%;display:block;aspect-ratio:384/942;object-fit:cover}
+.steps{font-size:14px;padding-left:20px;line-height:1.5}
+@media(max-width:640px){.single{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="win"><div class="title"><span id="appName">0kComputah</span><span>_ □ X</span></div>
+    <div class="body"><div class="screen"><h1 id="brand">0kComputah</h1><p id="sub">by @0kComputah</p></div></div></div>
+  <div id="view"></div>
+</div>
+<script type="module">
+/* ====== PASTE YOUR SUPABASE PROJECT VALUES HERE (publishable key only) ====== */
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR_PUBLISHABLE_KEY';
+/* ========================================================================== */
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const clean = u => { const d=u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i); if (d) return `https://${d[1]}.supabase.co`; const m=u.trim().match(/^https?:\/\/[^/]+/i); return m?m[0]:u; };
+const sb = createClient(clean(SUPABASE_URL), SUPABASE_KEY.trim(), {auth:{persistSession:false}});
+const q = new URLSearchParams(location.search), ev = q.get('e'), sid = q.get('s');
+const view = document.getElementById('view');
+// One gallery for every booth: the event ID prefix picks the name shown
+const BRANDS = { aqua: ['AQUA-CRT', 'Windows Media Player — AQUA-CRT'], paint: ['0kComputah Paint', '0kComputah - Paint'] };
+const brand = BRANDS[(ev || '').split('-')[0]] || ['0kComputah', '0kComputah'];
+document.getElementById('brand').textContent = brand[0]; document.getElementById('appName').textContent = brand[1]; document.title = brand[0] + ' — Your Strip';
+const esc = t => String(t ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const pub = p => sb.storage.from('strips').getPublicUrl(p).data.publicUrl;
+const win = (t, html) => `<div class="win"><div class="title"><span>${t}</span><span>X</span></div><div class="body">${html}</div></div>`;
+
+async function saveBlob(blob, name){
+  const file = new File([blob], name, {type:'image/png'});
+  if (navigator.canShare && navigator.canShare({files:[file]})){ try { await navigator.share({files:[file], title:brand[0]}); return; } catch(e){ if (e.name==='AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+
+let tries = 0;
+async function single(){
+  const { data, error } = await sb.from('strips').select('*').eq('id', sid).maybeSingle();
+  if (error){ view.innerHTML = win('Error', `<div class="screen">Couldn't reach the server: ${esc(error.message)}</div>`); return; }
+  if (!data){
+    tries++;
+    view.innerHTML = win('Buffering…', `<div class="screen">Your strip is still uploading from the booth… checking again (${tries})</div>`);
+    if (tries < 36) setTimeout(single, 5000);
+    else view.innerHTML = win('Buffering…', `<div class="screen">Not here after 3 minutes — the booth may be offline. It will appear once it reconnects.</div><p style="margin-top:10px"><button class="btn hot" onclick="location.reload()">Try again</button></p>`);
+    return;
+  }
+  const url = pub(data.path);
+  document.getElementById('sub').textContent = new Date(data.created_at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' · by @0kComputah';
+  view.innerHTML = `<div class="single">${win('AQUA_CRT_Strip.png', `<img src="${esc(url)}" alt="Your photo strip">`)}
+    <div class="actions">${win('Now Playing', `<div class="actions">
+      <button class="btn hot" id="save">💾 Save / Share strip</button>
+      <a class="btn" href="https://www.instagram.com/0kcomputah/">📷 Follow @0kComputah</a>
+      <a class="btn" href="?e=${encodeURIComponent(ev||data.event_id)}">🐠 See tonight's strips</a></div>`)}
+      ${win('Help', `<ol class="steps"><li>Tap <b>Save / Share</b>.</li><li>On iPhone choose <b>Save Image</b>, or post straight to your story.</li><li>Tag <b>@0kComputah</b>!</li></ol>`)}</div></div>`;
+  document.getElementById('save').onclick = async () => { const r = await fetch(url); saveBlob(await r.blob(), `${(ev||'0kcomputah').split('-')[0]}-strip-${sid}.png`); };
+}
+
+async function grid(){
+  const { data, error } = await sb.from('strips').select('id,path,created_at').eq('event_id', ev).order('created_at', {ascending:false});
+  if (error){ view.innerHTML = win('Error', `<div class="screen">${esc(error.message)}</div>`); return; }
+  document.getElementById('sub').textContent = `${ev} · ${data.length} strips · by @0kComputah`;
+  view.innerHTML = win('Playlist', data.length ? `<div class="grid">${data.map(d=>`<a href="?e=${encodeURIComponent(ev)}&s=${encodeURIComponent(d.id)}"><img loading="lazy" src="${esc(pub(d.path))}" alt="Photo strip"></a>`).join('')}</div>`
+    : '<div class="screen">No strips yet — they show up here as guests take them.</div>');
+}
+
+if (sid) single(); else if (ev) grid();
+else view.innerHTML = win('Help', '<div class="screen">Scan the QR on the booth screen to open your strip.</div>');
+</script>
+</body>
+</html>
